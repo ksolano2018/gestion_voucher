@@ -2535,7 +2535,7 @@
               <!-- ── CONFIGURACIÓN ── -->
               <div class="admin-side-group">Configuración</div>
               <div class="admin-side-item admin-menu-item" data-target="admin-course-hierarchy">
-                <span class="side-icon">🔗</span> Jerarquía de Certificaciones
+                <span class="side-icon">🎓</span> Certificaciones
               </div>
               <div class="admin-side-item admin-menu-item" data-target="admin-pricing">
                 <span class="side-icon">🏷️</span> Pricing
@@ -2989,9 +2989,9 @@
                 <div id="admin-course-hierarchy" class="content-section glass-panel p-4">
                   <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-4">
                     <div class="d-flex align-items-center gap-2">
-                      <span style="font-size:2rem;">🔗</span>
+                      <span style="font-size:2rem;">🎓</span>
                       <div>
-                        <h4 class="mb-0">Jerarquía de Certificaciones</h4>
+                        <h4 class="mb-0">Certificaciones</h4>
                       </div>
                     </div>
                     <div class="d-flex gap-2">
@@ -3019,13 +3019,12 @@
 
                   <div id="ch-message"></div>
 
-                  <!-- Filtra la tabla de abajo; clic en una fila abre el popup para
-                       asociar sus hijos (sugerencias automáticas + búsqueda manual + hijos actuales). -->
+                  <!-- Filtra la tabla de abajo -->
                   <div class="card border-0 shadow-sm mb-4">
                     <div class="card-body py-3">
-                      <h6 class="fw-bold mb-3">Buscar certificación padre</h6>
+                      <h6 class="fw-bold mb-3">Buscar certificación</h6>
                       <div class="input-group input-group-sm">
-                        <input type="text" id="ch-parent-search" class="form-control" placeholder="Busca el curso padre para asociarle hijos..." autocomplete="off">
+                        <input type="text" id="ch-parent-search" class="form-control" placeholder="Busca por nombre o número..." autocomplete="off">
                         <button type="button" id="ch-parent-search-clear" class="btn btn-outline-secondary" title="Borrar búsqueda">✕</button>
                       </div>
                     </div>
@@ -3038,13 +3037,12 @@
                           <thead>
                             <tr>
                               <th>Certificación</th>
-                              <th>Tipo</th>
                               <th>Estado</th>
-                              <th>Hijos vinculados</th>
+                              <th></th>
                             </tr>
                           </thead>
                           <tbody id="ch-tbody">
-                            <tr><td colspan="4" class="text-center text-muted p-3">Haz clic en Actualizar para cargar la jerarquía</td></tr>
+                            <tr><td colspan="3" class="text-center text-muted p-3">Haz clic en Actualizar para cargar las certificaciones</td></tr>
                           </tbody>
                         </table>
                       </div>
@@ -4505,44 +4503,6 @@
             <button type="button" id="delete-pricing-profile" class="btn btn-outline-danger d-none me-auto">Eliminar</button>
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
             <button type="button" id="save-pricing-profile" class="btn btn-primary">Crear perfil especial</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal: asociar hijos (Content/Simulator) a un curso padre -->
-    <div class="modal fade" id="chAssociateChildrenModal" tabindex="-1" aria-hidden="true">
-      <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title">🔗 Vincular hijos — <span id="ch-modal-parent-name"></span></h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-          </div>
-          <div class="modal-body">
-            <div id="ch-modal-message"></div>
-
-            <div class="d-flex align-items-center justify-content-between border rounded px-3 py-2 mb-4">
-              <div>
-                <span class="small text-muted me-2">Estado de esta certificación:</span>
-                <span id="ch-modal-status-badge" class="badge bg-success">Activo</span>
-              </div>
-              <button type="button" id="ch-modal-toggle-status-btn" class="btn btn-outline-warning btn-sm">Suspender</button>
-            </div>
-
-            <h6 class="fw-bold small text-uppercase text-muted mb-2">Hijos vinculados actualmente</h6>
-            <div id="ch-modal-current-children" class="mb-4"></div>
-
-            <h6 class="fw-bold small text-uppercase text-muted mb-2">🔎 Sugerencias por patrón de nombre</h6>
-            <div id="ch-modal-suggestions" class="d-flex flex-wrap gap-2 mb-4"></div>
-
-            <h6 class="fw-bold small text-uppercase text-muted mb-2">Buscar otro curso para vincular</h6>
-            <div class="position-relative">
-              <input type="text" id="ch-modal-child-search" class="form-control form-control-sm" placeholder="Busca el curso hijo..." autocomplete="off">
-              <div id="ch-modal-child-dropdown" class="list-group position-absolute w-100 shadow-sm" style="z-index:1050;max-height:220px;overflow-y:auto;display:none;"></div>
-            </div>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
           </div>
         </div>
       </div>

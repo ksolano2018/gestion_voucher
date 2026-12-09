@@ -2488,7 +2488,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // ── Sincronización desde Moodle (vive en Jerarquía de Certificaciones) ──────
+  // ── Sincronización desde Moodle (vive en Certificaciones) ──────
   on('admin-moodle-sync-courses-btn', 'click', async () => {
     const panel = el('admin-moodle-sync-panel');
     const badge = el('admin-moodle-connection-badge');
@@ -2589,11 +2589,8 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   // ────────────────────────────────────────────────────────────────────────────
 
-  // ---- Jerarquía de Certificaciones (padre/hijo Content-Simulator) ----
+  // ---- Certificaciones (listado con suspender/reactivar; sin jerarquía padre/hijo) ----
   let _courseHierarchyCourses = [];
-  let _chAllSuggestions = [];
-  let _chModalParentId = null;
-  const MAX_CH_SUGGESTIONS = 30;
   const byCourseName = (a, b) => (a.name || '').localeCompare(b.name || '', 'es', { sensitivity: 'base' });
 
   // NULL cuenta como español por defecto (mismo criterio que el backend). Certificaciones
@@ -2613,59 +2610,40 @@ document.addEventListener('DOMContentLoaded', () => {
     node.innerHTML = `<div class="alert ${cls} mb-3">${sanitizeHTML(msg)}</div>`;
   }
 
-  // Tabla clicable: filtra por el término del buscador de arriba, y un clic en
-  // cualquier fila abre el popup para gestionar los hijos de esa certificación.
+  // Filtra por el término del buscador; cada fila trae su botón Suspender/Reactivar.
   function renderCourseHierarchyTable(term){
     const tbody = el('ch-tbody');
     if(!tbody) return;
     const q = (term || '').trim().toLowerCase();
-    let parents = _courseHierarchyCourses.filter(c => !c.parent_course_id).sort(byCourseName);
-    if(q) parents = parents.filter(c => c.name.toLowerCase().includes(q) || String(c.id).includes(q));
-    if(!parents.length){
-      tbody.innerHTML = `<tr><td colspan="4" class="text-center text-muted p-3">${q ? 'Sin resultados para tu búsqueda' : 'No hay certificaciones registradas'}</td></tr>`;
+    let list = _courseHierarchyCourses.slice().sort(byCourseName);
+    if(q) list = list.filter(c => (c.name || '').toLowerCase().includes(q) || String(c.id).includes(q));
+    if(!list.length){
+      tbody.innerHTML = `<tr><td colspan="3" class="text-center text-muted p-3">${q ? 'Sin resultados para tu búsqueda' : 'No hay certificaciones registradas'}</td></tr>`;
       return;
     }
-    const rows = parents.map(course => {
-      const children = _courseHierarchyCourses.filter(c => c.parent_course_id === course.id).sort(byCourseName);
-      const type = children.length ? '<span class="badge bg-info text-dark">Padre</span>' : '<span class="badge bg-light text-dark border">Standalone</span>';
+    tbody.innerHTML = list.map(course => {
       const isActive = course.active !== false;
       const status = isActive ? '<span class="badge bg-success">Activo</span>' : '<span class="badge bg-secondary">Suspendido</span>';
-      const childrenSummary = children.length
-        ? children.map(c => `<div>${escapeHTML(c.name || '')} <span class="text-muted">#${escapeHTML(String(c.id))}</span>${courseLangBadge(c.lang)}</div>`).join('')
-        : '-';
-      return `<tr data-id="${escapeHTML(String(course.id))}" style="cursor:pointer;">
+      const btn = `<button type="button" class="btn btn-sm ${isActive ? 'btn-outline-warning' : 'btn-outline-success'} ch-toggle-btn" data-id="${escapeHTML(String(course.id))}" data-next="${isActive ? '0' : '1'}">${isActive ? 'Suspender' : 'Reactivar'}</button>`;
+      return `<tr>
         <td>${escapeHTML(course.name || '')} <span class="text-muted">#${escapeHTML(String(course.id))}</span>${courseLangBadge(course.lang)}</td>
-        <td>${type}</td>
         <td>${status}</td>
-        <td>${childrenSummary}</td>
+        <td class="text-end">${btn}</td>
       </tr>`;
-    });
-    tbody.innerHTML = rows.join('');
+    }).join('');
   }
 
   document.getElementById('ch-tbody')?.addEventListener('click', (e) => {
-    const row = e.target.closest('tr[data-id]');
-    if(row) openChAssociateModal(parseInt(row.dataset.id, 10));
+    const btn = e.target.closest('.ch-toggle-btn');
+    if(btn) confirmToggleCourseStatus(parseInt(btn.dataset.id, 10), btn.dataset.next === '1');
   });
 
-  // Recarga cursos + sugerencias (la suma de ambas fuentes de verdad de la pantalla)
-  // y re-pinta la tabla y, si el popup de asociar hijos está abierto, su contenido.
   async function refreshHierarchyData(){
     const resp = await safeFetch(apiUrl + '/admin/courses', { headers: authHeaders() });
     const data = await safeJson(resp);
-    if(!resp.ok) throw new Error(data.error || 'No se pudo cargar la jerarquía de certificaciones');
+    if(!resp.ok) throw new Error(data.error || 'No se pudo cargar las certificaciones');
     _courseHierarchyCourses = Array.isArray(data) ? data : [];
-
-    try {
-      const sResp = await safeFetch(apiUrl + '/admin/courses/hierarchy-suggestions', { headers: authHeaders() });
-      const sData = await safeJson(sResp);
-      _chAllSuggestions = (sResp.ok && Array.isArray(sData.suggestions)) ? sData.suggestions : [];
-    } catch (e) {
-      _chAllSuggestions = [];
-    }
-
     renderCourseHierarchyTable(el('ch-parent-search') ? el('ch-parent-search').value : '');
-    if(_chModalParentId) renderChModalContent();
   }
 
   async function loadCourseHierarchy(){
@@ -2677,14 +2655,12 @@ document.addEventListener('DOMContentLoaded', () => {
       await refreshHierarchyData();
       setCourseHierarchyMessage('', 'info');
     } catch (e) {
-      setCourseHierarchyMessage('Error al cargar jerarquía: ' + escapeHTML(e.message), 'danger');
+      setCourseHierarchyMessage('Error al cargar certificaciones: ' + escapeHTML(e.message), 'danger');
     } finally {
       if(btn) setButtonLoading(btn, false);
     }
   }
 
-  // El buscador filtra la tabla en vivo; el clic en una fila (registrado en
-  // renderCourseHierarchyTable) es lo que abre el popup de edición.
   on('ch-parent-search', 'input', (e) => renderCourseHierarchyTable(e.target.value));
   on('ch-parent-search-clear', 'click', () => {
     const search = el('ch-parent-search');
@@ -2693,156 +2669,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if(search) search.focus();
   });
 
-  // ── Popup de asociar hijos: hijos actuales + sugerencias + búsqueda manual ──
-  function openChAssociateModal(parentId){
-    _chModalParentId = parentId;
-    const childSearch = el('ch-modal-child-search');
-    if(childSearch) childSearch.value = '';
-    const childDropdown = el('ch-modal-child-dropdown');
-    if(childDropdown) childDropdown.style.display = 'none';
-    renderChModalContent();
-    bootstrap.Modal.getOrCreateInstance(document.getElementById('chAssociateChildrenModal')).show();
-  }
-
-  function renderChModalContent(){
-    const parent = _courseHierarchyCourses.find(c => c.id === _chModalParentId);
-    const nameEl = el('ch-modal-parent-name');
-    if(nameEl) nameEl.innerHTML = parent ? `${escapeHTML(parent.name)} <span class="text-muted">#${escapeHTML(String(parent.id))}</span>${courseLangBadge(parent.lang)}` : '';
-
-    const isActive = parent ? parent.active !== false : true;
-    const statusBadge = el('ch-modal-status-badge');
-    if(statusBadge){
-      statusBadge.textContent = isActive ? 'Activo' : 'Suspendido';
-      statusBadge.className = `badge ${isActive ? 'bg-success' : 'bg-secondary'}`;
-    }
-    const toggleBtn = el('ch-modal-toggle-status-btn');
-    if(toggleBtn && parent){
-      toggleBtn.textContent = isActive ? 'Suspender' : 'Reactivar';
-      toggleBtn.className = `btn btn-sm ${isActive ? 'btn-outline-warning' : 'btn-outline-success'}`;
-      toggleBtn.onclick = () => confirmToggleCourseStatus(parent.id, !isActive);
-    }
-
-    const currentChildren = _courseHierarchyCourses.filter(c => c.parent_course_id === _chModalParentId).sort(byCourseName);
-    const currentEl = el('ch-modal-current-children');
-    if(currentEl){
-      currentEl.innerHTML = currentChildren.length
-        ? currentChildren.map(c => `
-          <div class="d-flex align-items-center justify-content-between border rounded px-2 py-1 mb-1 small">
-            <span>${escapeHTML(c.name || '')} <span class="text-muted">#${escapeHTML(String(c.id))}</span>${courseLangBadge(c.lang)}</span>
-            <button type="button" class="btn btn-outline-danger btn-sm ch-modal-unlink-btn" data-id="${escapeHTML(String(c.id))}">Desvincular</button>
-          </div>`).join('')
-        : '<div class="text-muted small">Todavía no hay cursos hijo vinculados.</div>';
-      currentEl.querySelectorAll('.ch-modal-unlink-btn').forEach(btn => {
-        btn.addEventListener('click', () => confirmUnlinkCourseChild(parseInt(btn.dataset.id, 10)));
-      });
-    }
-
-    const suggestions = _chAllSuggestions.filter(s => s.parent_candidate.id === _chModalParentId);
-    const suggEl = el('ch-modal-suggestions');
-    if(suggEl){
-      suggEl.innerHTML = suggestions.length
-        ? suggestions.map(s => {
-            const warn = s.child_has_own_quiz === true;
-            const btnClass = warn ? 'btn-outline-danger' : 'btn-outline-success';
-            const label = warn
-              ? `⚠️ ${escapeHTML(s.child_candidate.name)} <span class="text-muted">#${escapeHTML(String(s.child_candidate.id))}</span> — ya tiene examen propio en Moodle`
-              : `+ ${escapeHTML(s.child_candidate.name)} <span class="text-muted">#${escapeHTML(String(s.child_candidate.id))}</span>`;
-            return `<button type="button" class="btn ${btnClass} btn-sm ch-modal-suggestion-btn" data-child-id="${escapeHTML(String(s.child_candidate.id))}" data-warn="${warn ? '1' : '0'}">${label}</button>`;
-          }).join('')
-        : '<div class="text-muted small">No se encontraron sugerencias automáticas por patrón de nombre para este padre.</div>';
-      suggEl.querySelectorAll('.ch-modal-suggestion-btn').forEach(btn => {
-        btn.addEventListener('click', () => confirmLinkCourseAsChild(parseInt(btn.dataset.childId, 10), _chModalParentId));
-      });
-    }
-  }
-
-  function renderChModalChildDropdown(term){
-    const dropdown = el('ch-modal-child-dropdown');
-    if(!dropdown || !_chModalParentId) return;
-    const q = (term || '').trim().toLowerCase();
-    const options = _courseHierarchyCourses.filter(c =>
-      !c.parent_course_id && !(c.children_count > 0) && c.id !== _chModalParentId
-    ).sort(byCourseName);
-    const matches = (q ? options.filter(c => c.name.toLowerCase().includes(q)) : options).slice(0, MAX_CH_SUGGESTIONS);
-    if(!matches.length){
-      dropdown.innerHTML = '<div class="list-group-item text-muted small">Sin resultados</div>';
-      dropdown.style.display = '';
-      return;
-    }
-    dropdown.innerHTML = matches.map(c =>
-      `<button type="button" class="list-group-item list-group-item-action py-1 px-2 small" data-id="${escapeHTML(String(c.id))}">${escapeHTML(c.name || '')} <span class="text-muted">#${escapeHTML(String(c.id))}</span>${courseLangBadge(c.lang)}</button>`
-    ).join('') + (options.length > matches.length
-      ? `<div class="list-group-item text-muted small">Sigue escribiendo para acotar (${options.length} en total)…</div>`
-      : '');
-    dropdown.style.display = '';
-  }
-
-  on('ch-modal-child-search', 'input', (e) => renderChModalChildDropdown(e.target.value));
-  on('ch-modal-child-search', 'focus', (e) => renderChModalChildDropdown(e.target.value));
-  document.addEventListener('click', (e) => {
-    if(!e.target.closest('#ch-modal-child-search') && !e.target.closest('#ch-modal-child-dropdown')){
-      const dropdown = el('ch-modal-child-dropdown');
-      if(dropdown) dropdown.style.display = 'none';
-    }
-  });
-  document.addEventListener('click', (e) => {
-    const item = e.target.closest('#ch-modal-child-dropdown [data-id]');
-    if(item && _chModalParentId){
-      confirmLinkCourseAsChild(parseInt(item.dataset.id, 10), _chModalParentId);
-      const search = el('ch-modal-child-search');
-      if(search) search.value = '';
-      const dropdown = el('ch-modal-child-dropdown');
-      if(dropdown) dropdown.style.display = 'none';
-    }
-  });
-
-  document.getElementById('chAssociateChildrenModal')?.addEventListener('hidden.bs.modal', () => {
-    _chModalParentId = null;
-  });
-
-  // Confirmación con resumen del cambio antes de escribir en BD — reusa el modal
-  // genérico de confirmación (showConfirmAction) ya usado en otras pantallas admin.
-  function confirmLinkCourseAsChild(childId, parentId){
-    const child = _courseHierarchyCourses.find(c => c.id === childId);
-    const parent = _courseHierarchyCourses.find(c => c.id === parentId);
-    const suggestionMatch = _chAllSuggestions.find(s => s.child_candidate.id === childId && s.parent_candidate.id === parentId);
-    const hasOwnQuiz = suggestionMatch ? suggestionMatch.child_has_own_quiz : null;
-
-    const rows = [
-      { label: 'Curso hijo:', value: child ? `${child.name} #${child.id} (${(child.lang || 'es').toUpperCase()})` : childId },
-      { label: 'Curso padre:', value: parent ? `${parent.name} #${parent.id} (${(parent.lang || 'es').toUpperCase()})` : parentId },
-      { label: 'Efecto:', value: 'El partner deja de verlo por separado; al activar el padre, también se matriculará en este curso.' }
-    ];
-    if (hasOwnQuiz === true) {
-      rows.push({ label: '⚠️ Advertencia:', value: 'Este curso ya tiene su propio examen en Moodle — probablemente NO sea un satélite real, sino una certificación completa e independiente.' });
-    }
-
-    showConfirmAction({
-      title: 'Vincular certificación', icon: hasOwnQuiz === true ? '⚠️' : '🔗',
-      rows,
-      confirmLabel: hasOwnQuiz === true ? '🔗 Vincular de todos modos' : '🔗 Vincular',
-      confirmClass: hasOwnQuiz === true ? 'btn-warning' : 'btn-primary',
-      onConfirm: () => linkCourseAsChild(childId, parentId)
-    });
-  }
-
-  function confirmUnlinkCourseChild(childId){
-    const child = _courseHierarchyCourses.find(c => c.id === childId);
-    const parent = child ? _courseHierarchyCourses.find(c => c.id === child.parent_course_id) : null;
-    showConfirmAction({
-      title: 'Desvincular certificación', icon: '⚠️',
-      rows: [
-        { label: 'Curso hijo:', value: child ? `${child.name} #${child.id} (${(child.lang || 'es').toUpperCase()})` : childId },
-        { label: 'Curso padre actual:', value: parent ? `${parent.name} #${parent.id} (${(parent.lang || 'es').toUpperCase()})` : '—' },
-        { label: 'Efecto:', value: 'Vuelve a aparecer como certificación independiente para el partner.' }
-      ],
-      confirmLabel: 'Desvincular', confirmClass: 'btn-danger',
-      onConfirm: () => unlinkCourseChild(childId)
-    });
-  }
-
-  // Suspender/reactivar aplica solo a certificaciones raíz (padre o standalone) —
-  // un hijo ya está oculto al partner por tener parent_course_id, no necesita esto.
   function confirmToggleCourseStatus(courseId, nextActive){
     const course = _courseHierarchyCourses.find(c => c.id === courseId);
     showConfirmAction({
@@ -2851,7 +2677,7 @@ document.addEventListener('DOMContentLoaded', () => {
       rows: [
         { label: 'Certificación:', value: course ? `${course.name} #${course.id}` : courseId },
         { label: 'Efecto:', value: nextActive
-            ? 'Vuelve a aparecer en el listado de "Activar Voucher" del partner (si no tiene padre).'
+            ? 'Vuelve a aparecer en el listado de "Activar Voucher" del partner.'
             : 'Deja de aparecer de inmediato en el listado de "Activar Voucher" del partner.' }
       ],
       confirmLabel: nextActive ? '✅ Reactivar' : '⏸️ Suspender',
@@ -2870,38 +2696,6 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await safeJson(resp);
       if(!resp.ok) throw new Error(data.error || 'Error al actualizar el estado');
       showToast(nextActive ? '✅ Certificación reactivada' : '⏸️ Certificación suspendida', 'success');
-      await refreshHierarchyData();
-    } catch (e) {
-      showToast(`❌ ${e.message}`, 'danger');
-    }
-  }
-
-  async function linkCourseAsChild(childId, parentId){
-    try {
-      const resp = await safeFetch(apiUrl + `/admin/courses/${childId}/parent`, {
-        method: 'POST',
-        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ parent_course_id: parentId })
-      });
-      const data = await safeJson(resp);
-      if(!resp.ok) throw new Error(data.error || 'Error al vincular');
-      showToast('✅ Curso vinculado correctamente', 'success');
-      await refreshHierarchyData();
-    } catch (e) {
-      showToast(`❌ ${e.message}`, 'danger');
-    }
-  }
-
-  async function unlinkCourseChild(childId){
-    try {
-      const resp = await safeFetch(apiUrl + `/admin/courses/${childId}/parent`, {
-        method: 'POST',
-        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ parent_course_id: null })
-      });
-      const data = await safeJson(resp);
-      if(!resp.ok) throw new Error(data.error || 'Error al desvincular');
-      showToast('✅ Curso desvinculado', 'success');
       await refreshHierarchyData();
     } catch (e) {
       showToast(`❌ ${e.message}`, 'danger');
