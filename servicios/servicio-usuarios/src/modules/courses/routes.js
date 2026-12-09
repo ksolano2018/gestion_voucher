@@ -17,9 +17,10 @@ router.get('/admin/courses', authenticate, requirePermission('courses', 'view'),
       `SELECT c.id, c.name, c.lang, COALESCE(c.active, TRUE) AS active, c.created_at, c.updated_at,
               c.moodle_category_id
        FROM courses c
-       WHERE c.moodle_category_id IS NULL OR NOT (c.moodle_category_id = ANY($1::int[]))
+       WHERE COALESCE(c.active, TRUE) = TRUE
+         AND (c.moodle_category_id IS NULL OR NOT (c.moodle_category_id = ANY($1::int[])))
        ORDER BY c.name ASC`,
-      // Los cursos de la categoría "Old" no se muestran en la app (se conservan en BD por el historial).
+      // Solo cursos activos y fuera de la categoría "Old" (los demás se conservan en BD por el historial).
       [[...excludedCategoryIds()]]
     );
     res.json(result.rows);
