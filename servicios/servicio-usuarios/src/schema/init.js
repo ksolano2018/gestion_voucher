@@ -332,6 +332,8 @@ async function initDb(){
     -- solo debe ver las de español; NULL (cursos sembrados/sin sync) cuenta como
     -- español por defecto, nunca se oculta nada por falta de este dato.
     ALTER TABLE courses ADD COLUMN IF NOT EXISTS lang VARCHAR(10);
+    -- Categoría del curso en Moodle (informativo; el sync excluye las categorías "Old").
+    ALTER TABLE courses ADD COLUMN IF NOT EXISTS moodle_category_id INTEGER;
     -- Jerarquía padre-hijo (certificaciones legacy divididas en Content/Simulator):
     -- un hijo apunta a su padre; jerarquía de un solo nivel, validada en el endpoint.
     ALTER TABLE courses ADD COLUMN IF NOT EXISTS parent_course_id INTEGER;

@@ -114,6 +114,14 @@ async function syncMoodleCompletions({ force = false } = {}) {
   return result;
 }
 
+// Categorías de Moodle cuyos cursos NO se usan (el cliente las marca como "Old").
+// Por defecto 32 (categoría "Old" del Moodle de producción); configurable por env.
+function excludedCategoryIds() {
+  const raw = process.env.MOODLE_EXCLUDED_CATEGORY_IDS;
+  const list = (raw === undefined ? '32' : raw).split(',').map(s => parseInt(s.trim(), 10)).filter(Number.isInteger);
+  return new Set(list);
+}
+
 // Sincroniza los cursos de Moodle hacia la tabla courses (crea/actualiza/desactiva).
 async function syncMoodleCourses() {
   const result = await moodleService.getCourses();
@@ -121,9 +129,16 @@ async function syncMoodleCourses() {
 
   const created = [], updated = [], deactivated = [], skipped = [];
   const activeMoodleIds = new Set();
+  const excluded = excludedCategoryIds();
 
   for (const mc of result.courses) {
     if (!mc.visible) { skipped.push({ moodle_id: mc.id, reason: 'hidden' }); continue; }
+    // Cursos en categoría "Old": no se crean y, si ya existen, quedan desactivados (más abajo).
+    if (mc.categoryid != null && excluded.has(mc.categoryid)) {
+      await pool.query('UPDATE courses SET moodle_category_id=$1 WHERE moodle_course_id=$2', [mc.categoryid, mc.id]);
+      skipped.push({ moodle_id: mc.id, reason: 'old_category' });
+      continue;
+    }
     const name = (mc.fullname || mc.shortname || '').trim();
     if (!name) { skipped.push({ moodle_id: mc.id, reason: 'no_name' }); continue; }
     activeMoodleIds.add(mc.id);
@@ -141,8 +156,8 @@ async function syncMoodleCourses() {
       const needsActivate = !row.active && !row.manually_suspended;
       if (nameChanged || langChanged || needsActivate) {
         await pool.query(
-          'UPDATE courses SET name=$1, lang=$2, active=NOT COALESCE(manually_suspended, FALSE), updated_at=NOW() WHERE moodle_course_id=$3',
-          [name, lang, mc.id]
+          'UPDATE courses SET name=$1, lang=$2, moodle_category_id=$4, active=NOT COALESCE(manually_suspended, FALSE), updated_at=NOW() WHERE moodle_course_id=$3',
+          [name, lang, mc.id, mc.categoryid]
         );
         updated.push({ moodle_id: mc.id, name, reactivated: needsActivate });
       } else {
@@ -159,14 +174,14 @@ async function syncMoodleCourses() {
       );
       if (orphan.rowCount > 0) {
         await pool.query(
-          'UPDATE courses SET moodle_course_id=$1, lang=$2, active=NOT COALESCE(manually_suspended, FALSE), updated_at=NOW() WHERE id=$3',
-          [mc.id, lang, orphan.rows[0].id]
+          'UPDATE courses SET moodle_course_id=$1, lang=$2, moodle_category_id=$4, active=NOT COALESCE(manually_suspended, FALSE), updated_at=NOW() WHERE id=$3',
+          [mc.id, lang, orphan.rows[0].id, mc.categoryid]
         );
         updated.push({ id: orphan.rows[0].id, moodle_id: mc.id, name, linked: true });
       } else {
         const ins = await pool.query(
-          'INSERT INTO courses (name, moodle_course_id, lang, active) VALUES ($1,$2,$3,TRUE) RETURNING id',
-          [name, mc.id, lang]
+          'INSERT INTO courses (name, moodle_course_id, lang, moodle_category_id, active) VALUES ($1,$2,$3,$4,TRUE) RETURNING id',
+          [name, mc.id, lang, mc.categoryid]
         );
         created.push({ id: ins.rows[0].id, moodle_id: mc.id, name });
       }

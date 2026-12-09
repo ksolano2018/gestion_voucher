@@ -448,7 +448,9 @@ async function getCourses() {
         visible:   c.visible,
         // Idioma del curso ('es'/'en'/...) — algunas certificaciones existen
         // duplicadas por idioma (mismo nombre, `lang` distinto); ver `courses.lang`.
-        lang:      c.lang || null
+        lang:      c.lang || null,
+        // Categoría de Moodle: el cliente marca como "Old" (id configurable) los cursos en desuso.
+        categoryid: c.categoryid != null ? c.categoryid : null
       }));
     return { courses };
   } catch (err) {
