@@ -7638,7 +7638,7 @@ document.addEventListener('DOMContentLoaded', () => {
       last:   ['apellidos', 'apellido', 'user_last_name', 'last_name', 'lastname', 'surname', 'apellidos_del_estudiante', 'apellido_del_estudiante', 'apellidos_del_alumno'],
       email:  ['user_email', 'email', 'correo', 'correo_electronico', 'e_mail', 'mail', 'correo_del_estudiante'],
       client: ['final_client', 'cliente_final', 'cliente'],
-      course: ['certificacion', 'nombre_de_la_certificacion', 'nombre_certificacion', 'curso', 'nombre_del_curso', 'course', 'certification', 'certificacion_opcional'],
+      course: ['certificacion', 'nombre_de_la_certificacion', 'nombre_certificacion', 'curso', 'nombre_del_curso', 'course', 'certification', 'certificacion_opcional', 'certificacion_nombre_o_sigla'],
     };
     // La fila de encabezados es la primera (entre las 20 primeras) que tenga una columna de correo.
     const hdrIdx = matrix.slice(0, 20).findIndex(r => r.some(c => ALIAS.email.includes(norm(c))));
@@ -7671,8 +7671,7 @@ document.addEventListener('DOMContentLoaded', () => {
           else { st.courseId = ''; st.fileCourseError = m.error; }
           return [st];
         }
-        // Sin certificación en la fila: el alumno va a todas las elegidas en el paso 1 (una fila por cada una).
-        if(_bulkCourseIds.length > 1) return _bulkCourseIds.map(id => ({ ...st, courseId: id }));
+        // Sin certificación en la fila: queda para asignarla en la tabla (cada alumno puede ir a una distinta).
         return [st];
       });
   }
@@ -7740,8 +7739,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if(!window.XLSX){ showLoginMessage('Librería Excel no cargada. Recarga la página.', 'danger', 4000); return; }
     const wb = window.XLSX.utils.book_new();
     const ws = window.XLSX.utils.aoa_to_sheet([
-      ['Nombres', 'Apellidos', 'Correo', 'Cliente final', 'Certificación (opcional)'],
-      ['Juan Carlos', 'Pérez Gómez', 'juan@ejemplo.com', 'Empresa ABC', ''], // Certificación vacía = las elegidas en el paso 1
+      ['Nombres', 'Apellidos', 'Correo', 'Cliente final', 'Certificación (nombre o sigla)'],
+      ['Juan Carlos', 'Pérez Gómez', 'juan@ejemplo.com', 'Empresa ABC', ''], // Certificación vacía = se elige en la tabla
       ['María', 'López', 'maria@ejemplo.com', '', ''],
     ]);
     ws['!cols'] = [{ wch: 22 }, { wch: 22 }, { wch: 32 }, { wch: 26 }, { wch: 50 }];
