@@ -7483,7 +7483,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function bulkSyncStudentsCourses(){
     _bulkStudents.forEach(st => {
       if(st.courseId && !_bulkCourseIds.some(id => String(id) === String(st.courseId))) st.courseId = '';
-      if(!st.courseId && _bulkCourseIds.length === 1) st.courseId = _bulkCourseIds[0];
+      if(!st.courseId && !st.fileCourseError && _bulkCourseIds.length === 1) st.courseId = _bulkCourseIds[0];
     });
     if(typeof renderBulkStudents === 'function') renderBulkStudents();
   }
@@ -7525,10 +7525,10 @@ document.addEventListener('DOMContentLoaded', () => {
   function bulkStudentState(st, idx){
     if(!st.name) return { ok: false, msg: 'Falta el nombre' };
     // Moodle necesita nombre y apellido para el certificado (informe QA 4.3).
-    if(!(st.firstName && st.lastName) && st.name.trim().split(/s+/).length < 2) return { ok: false, msg: 'Falta el apellido' };
+    if(!(st.firstName && st.lastName) && st.name.trim().split(/\s+/).length < 2) return { ok: false, msg: 'Falta el apellido' };
     if(!st.email) return { ok: false, msg: 'Falta el correo' };
     if(!EMAIL_RE.test(st.email)) return { ok: false, msg: 'Correo inválido' };
-    if(!st.courseId) return { ok: false, msg: 'Elige la certificación' };
+    if(!st.courseId) return { ok: false, msg: st.fileCourseError || 'Elige la certificación' };
     // Un alumno puede ir a varias certificaciones distintas en la misma carga (informe QA 4.3),
     // pero no dos veces a la misma: eso consumiría un voucher de más.
     const first = _bulkStudents.findIndex(x => x.email.toLowerCase() === st.email.toLowerCase() && String(x.courseId) === String(st.courseId));
@@ -7564,46 +7564,112 @@ document.addEventListener('DOMContentLoaded', () => {
     if(n){ const v = bulkValidStudents().length; n.textContent = `${_bulkStudents.length}${v !== _bulkStudents.length ? ` (${v} válidos)` : ''}`; }
   }
 
+  // Matriz de filas (sin asumir que el encabezado es la primera): el archivo del cliente trae
+  // varias filas de título encima de los encabezados.
+  function parseCSVMatrix(text){
+    text = String(text || '').replace(/^\uFEFF/, '');
+    const lines = text.split(/\r?\n/).filter(l => l.trim());
+    const count = ch => (text.match(new RegExp(ch === '\t' ? '\\t' : '\\' + ch, 'g')) || []).length;
+    const delim = [';', '\t', ','].reduce((best, ch) => count(ch) > count(best) ? ch : best, ',');
+    return lines.map(line => {
+      const values = []; let cur = '', inQuote = false;
+      for(let i = 0; i < line.length; i++){
+        const ch = line[i];
+        if(ch === '"'){ inQuote = !inQuote; }
+        else if(ch === delim && !inQuote){ values.push(cur); cur = ''; }
+        else cur += ch;
+      }
+      values.push(cur);
+      return values.map(v => v.trim().replace(/^"|"$/g, ''));
+    });
+  }
+
+  const bulkNorm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const bulkNormText = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // Sigla de una certificación: "(IMCE)" al final del nombre de la app, o "- IMCE" al final del nombre del archivo.
+  function bulkAcronym(name){
+    const t = String(name || '').trim();
+    let m = t.match(/\(([A-Za-z0-9]{2,10})\)\s*$/) || t.match(/-\s*([A-Z0-9]{2,10})\s*$/);
+    return m ? m[1].toLowerCase() : '';
+  }
+  function bulkStripAcronym(name){
+    return bulkNormText(String(name || '').replace(/\(([A-Za-z0-9]{2,10})\)\s*$/, '').replace(/-\s*([A-Z0-9]{2,10})\s*$/, ''));
+  }
+  // Cruza el texto de certificación del archivo con el catálogo de la app.
+  // Devuelve { id } si hay una única coincidencia, o { error } con el motivo.
+  function bulkMatchCourse(text){
+    const raw = String(text || '').trim();
+    if(!raw) return { error: 'Sin certificación en el archivo' };
+    const pool = _availableCourses.filter(c => courseKind(c.name).key === 'cert');
+    const nameN = bulkNormText(raw), baseN = bulkStripAcronym(raw), ac = bulkAcronym(raw);
+    const uniq = list => list.length === 1 ? { id: list[0].id } : null;
+    let hit = uniq(pool.filter(c => bulkNormText(c.name) === nameN));
+    if(hit) return hit;
+    const byBase = pool.filter(c => baseN && bulkStripAcronym(c.name) === baseN);
+    if(byBase.length === 1) return { id: byBase[0].id };
+    if(byBase.length > 1){
+      const both = byBase.filter(c => ac && bulkAcronym(c.name) === ac);
+      if(both.length === 1) return { id: both[0].id };
+      return { error: `Certificación ambigua: "${raw}"` };
+    }
+    if(ac){
+      const byAc = pool.filter(c => bulkAcronym(c.name) === ac);
+      if(byAc.length === 1) return { id: byAc[0].id };
+      if(byAc.length > 1) return { error: `Certificación ambigua: "${raw}"` };
+    }
+    return { error: `Certificación no reconocida: "${raw}"` };
+  }
+
   async function bulkReadStudentsFile(file){
     const ext = file.name.split('.').pop().toLowerCase();
-    let rows = [];
-    if(ext === 'csv') rows = parseCSVRows(await file.text());
+    let matrix = [];
+    if(ext === 'csv') matrix = parseCSVMatrix(await file.text());
     else if(ext === 'xlsx' || ext === 'xls'){
       if(!window.XLSX) throw new Error('La librería de Excel no está cargada. Recarga la página.');
       const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
-      rows = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+      matrix = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false });
     } else throw new Error('Formato no soportado. Usa .xlsx, .xls o .csv');
-    if(!rows.length) throw new Error('El archivo está vacío o no tiene filas debajo del encabezado.');
 
     // Encabezados tolerantes: sin importar mayúsculas, espacios o acentos, y con nombres alternativos.
-    const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    const norm = bulkNorm;
     const ALIAS = {
-      name:   ['user_name', 'nombre', 'name', 'alumno', 'estudiante', 'nombre_completo'],
-      first:  ['nombres', 'nombre', 'user_first_name', 'first_name', 'firstname', 'name', 'user_name'],
-      last:   ['apellidos', 'apellido', 'user_last_name', 'last_name', 'lastname', 'surname'],
-      email:  ['user_email', 'email', 'correo', 'correo_electronico', 'e_mail', 'mail'],
+      name:   ['user_name', 'nombre', 'name', 'alumno', 'estudiante', 'nombre_completo', 'nombre_del_estudiante', 'nombre_del_alumno'],
+      first:  ['nombres', 'nombre', 'user_first_name', 'first_name', 'firstname', 'name', 'user_name', 'nombre_del_estudiante', 'nombre_del_alumno', 'nombres_del_estudiante'],
+      last:   ['apellidos', 'apellido', 'user_last_name', 'last_name', 'lastname', 'surname', 'apellidos_del_estudiante', 'apellido_del_estudiante', 'apellidos_del_alumno'],
+      email:  ['user_email', 'email', 'correo', 'correo_electronico', 'e_mail', 'mail', 'correo_del_estudiante'],
       client: ['final_client', 'cliente_final', 'cliente'],
+      course: ['certificacion', 'nombre_de_la_certificacion', 'nombre_certificacion', 'curso', 'nombre_del_curso', 'course', 'certification'],
     };
-    const keys = Object.keys(rows[0]);
-    const find = list => keys.find(k => list.includes(norm(k)));
-    const kEmail = find(ALIAS.email), kClient = find(ALIAS.client);
-    // Columnas separadas Nombres / Apellidos (plantilla actual) o un solo nombre completo (plantilla anterior).
-    const kLast = find(ALIAS.last);
-    const kFirst = kLast ? find(ALIAS.first) : null;
-    const kName = kLast ? null : find(ALIAS.name);
+    // La fila de encabezados es la primera (entre las 20 primeras) que tenga una columna de correo.
+    const hdrIdx = matrix.slice(0, 20).findIndex(r => r.some(c => ALIAS.email.includes(norm(c))));
+    if(hdrIdx < 0) throw new Error('No encontré la fila de encabezados. Debe incluir una columna de correo (Correo o user_email).');
+    const keys = matrix[hdrIdx].map(c => String(c || '').trim());
+    const idx = list => keys.findIndex(k => k && list.includes(norm(k)));
+    const iEmail = idx(ALIAS.email), iClient = idx(ALIAS.client), iCourse = idx(ALIAS.course);
+    const iLast = idx(ALIAS.last);
+    const iFirst = iLast >= 0 ? keys.findIndex((k, i) => i !== iLast && k && ALIAS.first.includes(norm(k))) : -1;
+    const iName = iLast >= 0 ? -1 : idx(ALIAS.name);
     const missing = [];
-    if(kLast && !kFirst) missing.push('Nombres');
-    if(!kLast && !kName) missing.push('Nombres y Apellidos');
-    if(!kEmail) missing.push('user_email');
-    if(missing.length) throw new Error(`Faltan las columnas ${missing.join(' y ')}. Encabezados encontrados: ${keys.map(k => '"' + String(k).trim() + '"').join(', ') || '(ninguno)'}`);
+    if(iLast >= 0 && iFirst < 0) missing.push('Nombres');
+    if(iLast < 0 && iName < 0) missing.push('Nombres y Apellidos');
+    if(missing.length) throw new Error(`Faltan las columnas ${missing.join(' y ')}. Encabezados encontrados: ${keys.filter(Boolean).map(k => '"' + k + '"').join(', ') || '(ninguno)'}`);
+    const dataRows = matrix.slice(hdrIdx + 1);
+    if(!dataRows.length) throw new Error('El archivo no tiene filas debajo del encabezado.');
 
     // Si Excel convirtió el correo en hipervínculo, el valor puede traer "mailto:".
-    const clean = v => String(v === undefined || v === null ? '' : v).trim().replace(/^mailto:/i, '');
-    return rows.map(r => {
-        const firstName = kFirst ? clean(r[kFirst]) : '';
-        const lastName = kLast ? clean(r[kLast]) : '';
-        const name = kLast ? [firstName, lastName].filter(Boolean).join(' ') : clean(r[kName]);
-        return { name, firstName, lastName, email: clean(r[kEmail]), client: kClient ? clean(r[kClient]) : '', courseId: bulkDefaultCourse() };
+    const clean = v => String(v === undefined || v === null ? '' : v).trim().replace(/\s+/g, ' ').replace(/^mailto:/i, '');
+    const get = (r, i) => i >= 0 ? clean(r[i]) : '';
+    return dataRows.map(r => {
+        const firstName = get(r, iFirst), lastName = get(r, iLast);
+        const name = iLast >= 0 ? [firstName, lastName].filter(Boolean).join(' ') : get(r, iName);
+        const st = { name, firstName, lastName, email: get(r, iEmail), client: get(r, iClient), courseId: bulkDefaultCourse() };
+        const courseText = get(r, iCourse);
+        if(courseText){
+          const m = bulkMatchCourse(courseText);
+          if(m.id !== undefined){ st.courseId = m.id; st.fromFile = true; }
+          else { st.courseId = ''; st.fileCourseError = m.error; }
+        }
+        return st;
       })
       .filter(r => r.name || r.email);
   }
@@ -7615,10 +7681,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if(!file){ if(note) note.textContent = ''; return; }
     try {
       const list = await bulkReadStudentsFile(file);
+      // Las certificaciones reconocidas en el archivo se agregan solas a las elegidas.
+      list.forEach(st => { if(st.courseId && !_bulkCourseIds.some(id => String(id) === String(st.courseId))) _bulkCourseIds.push(st.courseId); });
       _bulkStudents = _bulkStudents.concat(list);
       fi.value = ''; // permite volver a elegir el mismo archivo
-      renderBulkStudents();
-      if(note) note.innerHTML = `<span class="text-success">✓ ${escapeHTML(file.name)}: ${list.length} alumno(s) agregados a la lista.</span>`;
+      renderBulkChips(); // también re-pinta la lista de alumnos
+      const bad = list.filter(st => st.fileCourseError).length;
+      if(note) note.innerHTML = `<span class="text-success">✓ ${escapeHTML(file.name)}: ${list.length} fila(s) agregadas a la lista.</span>` + (bad ? ` <span class="text-danger">${bad} con certificación que no pude reconocer: corrígelas en la tabla.</span>` : '');
     } catch(e){
       fi.value = '';
       if(note) note.innerHTML = `<span class="text-danger">✗ ${escapeHTML(file.name)}: ${escapeHTML(e.message)}</span>`;
@@ -7628,7 +7697,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const n = el('bulk-man-name'), m = el('bulk-man-email');
     const name = (n.value || '').trim(), email = (m.value || '').trim();
     if(!name || !EMAIL_RE.test(email)){ showToast('Escribe el nombre y un correo válido', 'warning'); return; }
-    if(name.split(/s+/).length < 2){ showToast('Escribe nombre y apellido del alumno', 'warning'); return; }
+    if(name.split(/\s+/).length < 2){ showToast('Escribe nombre y apellido del alumno', 'warning'); return; }
     _bulkStudents.push({ name, email, client: (el('bulk-man-client') || {}).value || '', courseId: (el('bulk-man-course') || {}).value || bulkDefaultCourse() });
     n.value = ''; m.value = ''; n.focus();
     renderBulkStudents();
@@ -7639,13 +7708,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const v = (el('bulk-assign-all') || {}).value || '';
     if(!v){ showToast('Elige primero la certificación que quieres asignar', 'warning'); return; }
     if(!_bulkStudents.length){ showToast('Aún no hay alumnos en la lista', 'warning'); return; }
-    _bulkStudents.forEach(st => { st.courseId = v; });
+    _bulkStudents.forEach(st => { st.courseId = v; delete st.fileCourseError; });
     renderBulkStudents();
   });
   document.addEventListener('change', (e) => {
     const cs = e.target.closest && e.target.closest('[data-bulk-student-course]');
     if(cs && _bulkStudents[Number(cs.dataset.bulkStudentCourse)]){
       _bulkStudents[Number(cs.dataset.bulkStudentCourse)].courseId = cs.value;
+      if(cs.value) delete _bulkStudents[Number(cs.dataset.bulkStudentCourse)].fileCourseError;
       renderBulkStudents();
       return;
     }
@@ -7667,11 +7737,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if(!window.XLSX){ showLoginMessage('Librería Excel no cargada. Recarga la página.', 'danger', 4000); return; }
     const wb = window.XLSX.utils.book_new();
     const ws = window.XLSX.utils.aoa_to_sheet([
-      ['Nombres', 'Apellidos', 'Correo', 'Cliente final'],
-      ['Juan Carlos', 'Pérez Gómez', 'juan@ejemplo.com', 'Empresa ABC'],
-      ['María', 'López', 'maria@ejemplo.com', ''], // Cliente final opcional
+      ['Certificación', 'Nombres', 'Apellidos', 'Correo', 'Cliente final'],
+      ['Nombre exacto de la certificación', 'Juan Carlos', 'Pérez Gómez', 'juan@ejemplo.com', 'Empresa ABC'],
+      ['Nombre exacto de la certificación', 'María', 'López', 'maria@ejemplo.com', ''], // Cliente final opcional
     ]);
-    ws['!cols'] = [{ wch: 22 }, { wch: 22 }, { wch: 32 }, { wch: 26 }];
+    ws['!cols'] = [{ wch: 50 }, { wch: 22 }, { wch: 22 }, { wch: 32 }, { wch: 26 }];
     window.XLSX.utils.book_append_sheet(wb, ws, 'Alumnos');
     window.XLSX.writeFile(wb, 'plantilla_alumnos_activacion.xlsx');
   });
@@ -7725,7 +7795,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   on('bulk-next', 'click', () => {
     if(_bulkStep === 1){
-      if(!_bulkCourseIds.length){ showToast('Elige al menos una certificación', 'warning'); return; }
+      // Sin certificaciones elegidas se puede seguir: el archivo del paso 2 puede traerlas por alumno.
       bulkWizardGo(2);
     } else if(_bulkStep === 2){
       if(!bulkValidStudents().length){ showToast('Agrega al menos un alumno válido', 'warning'); return; }
