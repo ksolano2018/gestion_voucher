@@ -423,6 +423,16 @@ function generateMoodlePassword() {
  * Returns { courses: [{ id, shortname, fullname, summary, visible, lang }] } or { error }.
  * Uses Moodle WS: core_course_get_courses (empty options = all courses, skips site course id=1)
  */
+// Moodle entrega los nombres con entidades HTML (&amp;, &quot;...): se decodifican para guardarlos limpios.
+function decodeEntities(str) {
+  if (typeof str !== 'string') return str;
+  return str
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(parseInt(n, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&quot;/g, '"').replace(/&#039;|&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
 async function getCourses() {
   if (MOODLE_MOCK) {
     return {
@@ -442,8 +452,8 @@ async function getCourses() {
       .filter(c => c.id !== 1)
       .map(c => ({
         id:        c.id,
-        shortname: c.shortname,
-        fullname:  c.fullname,
+        shortname: decodeEntities(c.shortname),
+        fullname:  decodeEntities(c.fullname),
         summary:   c.summary ? c.summary.replace(/<[^>]*>/g, '').trim() : '',
         visible:   c.visible,
         // Idioma del curso ('es'/'en'/...) — algunas certificaciones existen

@@ -2626,7 +2626,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const status = isActive ? '<span class="badge bg-success">Activo</span>' : '<span class="badge bg-secondary">Suspendido</span>';
       const btn = `<button type="button" class="btn btn-sm ${isActive ? 'btn-outline-warning' : 'btn-outline-success'} ch-toggle-btn" data-id="${escapeHTML(String(course.id))}" data-next="${isActive ? '0' : '1'}">${isActive ? 'Suspender' : 'Reactivar'}</button>`;
       return `<tr>
-        <td>${escapeHTML(course.name || '')} <span class="text-muted">#${escapeHTML(String(course.id))}</span>${courseLangBadge(course.lang)}</td>
+        <td class="text-start">${escapeHTML(course.name || '')} <span class="text-muted">#${escapeHTML(String(course.id))}</span>${courseLangBadge(course.lang)}</td>
         <td>${status}</td>
         <td class="text-end">${btn}</td>
       </tr>`;

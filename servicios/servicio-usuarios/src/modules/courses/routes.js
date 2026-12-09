@@ -8,6 +8,7 @@ const { authenticate, requireRole, requirePermission } = require('../../lib/auth
 const { apiLimiter } = require('../../lib/rateLimit');
 const { handleValidationErrors } = require('../../lib/validation');
 const { logSystemEvent } = require('../../lib/audit');
+const { excludedCategoryIds } = require('../../lib/excludedCategories');
 
 // Admin: courses CRUD
 router.get('/admin/courses', authenticate, requirePermission('courses', 'view'), apiLimiter, async (req, res) => {
@@ -16,7 +17,10 @@ router.get('/admin/courses', authenticate, requirePermission('courses', 'view'),
       `SELECT c.id, c.name, c.lang, COALESCE(c.active, TRUE) AS active, c.created_at, c.updated_at,
               c.moodle_category_id
        FROM courses c
-       ORDER BY c.name ASC`
+       WHERE c.moodle_category_id IS NULL OR NOT (c.moodle_category_id = ANY($1::int[]))
+       ORDER BY c.name ASC`,
+      // Los cursos de la categoría "Old" no se muestran en la app (se conservan en BD por el historial).
+      [[...excludedCategoryIds()]]
     );
     res.json(result.rows);
   } catch (e) {
