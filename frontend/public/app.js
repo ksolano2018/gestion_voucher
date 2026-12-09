@@ -6825,6 +6825,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // manteniendo el <select> oculto como fuente de verdad para el resto del código
   // (activate-btn/btn-do-activate ya leen .value / .options[selectedIndex].text de él).
   const MAX_COURSE_SUGGESTIONS = 30;
+  // "Ver todas": por defecto la lista muestra solo las primeras sugerencias; con esto se despliegan todas.
+  let _showAllCourses = false;
+  let _showAllBulkCourses = false;
+  const showAllRow = (attr, total, expanded) => `<button type="button" class="list-group-item list-group-item-action text-center small fw-semibold text-primary sticky-top" ${attr}>${expanded ? 'Mostrar menos' : `Ver todas las certificaciones (${total})`}</button>`;
 
   // Tipo de certificación según el nombre, para distinguirlas con color en la lista.
   function courseKind(name){
@@ -6839,8 +6843,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const dropdown = el('activate-course-dropdown');
     if(!dropdown) return;
     const q = (term || '').trim().toLowerCase();
-    const matches = (q ? _availableCourses.filter(c => c.name.toLowerCase().includes(q) || String(c.id).includes(q)) : _availableCourses)
-      .slice(0, MAX_COURSE_SUGGESTIONS);
+    const allMatches = q ? _availableCourses.filter(c => c.name.toLowerCase().includes(q) || String(c.id).includes(q)) : _availableCourses;
+    const matches = _showAllCourses ? allMatches : allMatches.slice(0, MAX_COURSE_SUGGESTIONS);
 
     if(!_availableCourses.length){ dropdown.style.display = 'none'; return; }
 
@@ -6856,7 +6860,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const i = t.toLowerCase().indexOf(q);
       return i < 0 ? escapeHTML(t) : escapeHTML(t.slice(0, i)) + '<mark class="px-0">' + escapeHTML(t.slice(i, i + q.length)) + '</mark>' + escapeHTML(t.slice(i + q.length));
     };
-    dropdown.innerHTML = matches.map(c => {
+    dropdown.innerHTML = (allMatches.length > MAX_COURSE_SUGGESTIONS ? showAllRow('data-course-showall', allMatches.length, _showAllCourses) : '') + matches.map(c => {
       const kind = courseKind(c.name);
       const title = c.name.replace(/\s*-\s*(Content|Simulator)\s*$/i, '');
       return `<button type="button" class="list-group-item list-group-item-action course-opt course-opt-${kind.key}" data-course-id="${escapeHTML(String(c.id))}">
@@ -6866,8 +6870,8 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
         <div class="small text-muted">ID ${hl(c.id)}</div>
       </button>`;
-    }).join('') + (_availableCourses.length > matches.length
-      ? `<div class="list-group-item text-muted small">Sigue escribiendo para acotar (${_availableCourses.length} en total)…</div>`
+    }).join('') + (allMatches.length > matches.length
+      ? `<div class="list-group-item text-muted small">Sigue escribiendo para acotar (${allMatches.length} en total)…</div>`
       : '');
     dropdown.style.display = '';
   }
@@ -6886,6 +6890,7 @@ document.addEventListener('DOMContentLoaded', () => {
   on('activate-course-search', 'input', (e) => {
     const select = el('activate-course-id');
     if(select) select.value = '';
+    _showAllCourses = false;
     renderCourseSuggestions(e.target.value);
   });
   on('activate-course-search', 'focus', (e) => renderCourseSuggestions(e.target.value));
@@ -6906,6 +6911,11 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('click', (e) => {
     const item = e.target.closest('#activate-course-dropdown [data-course-id]');
     if(item) selectCourse(item.dataset.courseId);
+  });
+  document.addEventListener('click', (e) => {
+    if(!e.target.closest('#activate-course-dropdown [data-course-showall]')) return;
+    _showAllCourses = !_showAllCourses;
+    renderCourseSuggestions((el('activate-course-search') || {}).value || '');
   });
 
   // ── Autocompletado en filtros ───────────────────────────────────────────────
@@ -7439,8 +7449,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const i = q ? t.toLowerCase().indexOf(q) : -1;
       return i < 0 ? escapeHTML(t) : escapeHTML(t.slice(0, i)) + '<mark class="px-0">' + escapeHTML(t.slice(i, i + q.length)) + '</mark>' + escapeHTML(t.slice(i + q.length));
     };
-    const shown = matches.slice(0, MAX_COURSE_SUGGESTIONS);
-    dd.innerHTML = shown.map(c => {
+    const shown = _showAllBulkCourses ? matches : matches.slice(0, MAX_COURSE_SUGGESTIONS);
+    dd.innerHTML = (matches.length > MAX_COURSE_SUGGESTIONS ? showAllRow('data-bulk-showall', matches.length, _showAllBulkCourses) : '') + shown.map(c => {
       const kind = courseKind(c.name);
       const title = c.name.replace(/\s*-\s*(Content|Simulator)\s*$/i, '');
       return `<button type="button" class="list-group-item list-group-item-action course-opt course-opt-${kind.key}" data-bulk-course="${escapeHTML(String(c.id))}">
@@ -7489,7 +7499,12 @@ document.addEventListener('DOMContentLoaded', () => {
     renderBulkChips(); renderBulkCourseDropdown();
   }
 
-  on('bulk-course-search', 'input', renderBulkCourseDropdown);
+  on('bulk-course-search', 'input', () => { _showAllBulkCourses = false; renderBulkCourseDropdown(); });
+  document.addEventListener('click', (e) => {
+    if(!e.target.closest('#bulk-course-dropdown [data-bulk-showall]')) return;
+    _showAllBulkCourses = !_showAllBulkCourses;
+    renderBulkCourseDropdown();
+  });
   on('bulk-course-search', 'focus', renderBulkCourseDropdown);
   on('bulk-course-search', 'keydown', (e) => { if(e.key === 'Escape'){ const dd = el('bulk-course-dropdown'); if(dd) dd.style.display = 'none'; } });
   on('bulk-course-clear', 'click', () => { const i = el('bulk-course-search'); if(i){ i.value = ''; i.focus(); } const dd = el('bulk-course-dropdown'); if(dd) dd.style.display = 'none'; });
