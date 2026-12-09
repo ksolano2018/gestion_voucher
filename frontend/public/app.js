@@ -7529,6 +7529,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(!st.email) return { ok: false, msg: 'Falta el correo' };
     if(!EMAIL_RE.test(st.email)) return { ok: false, msg: 'Correo inválido' };
     if(!st.courseId) return { ok: false, msg: st.fileCourseError || 'Elige la certificación' };
+    if(st.monthsError) return { ok: false, msg: st.monthsError };
     // Un alumno puede ir a varias certificaciones distintas en la misma carga (informe QA 4.3),
     // pero no dos veces a la misma: eso consumiría un voucher de más.
     const first = _bulkStudents.findIndex(x => x.email.toLowerCase() === st.email.toLowerCase() && String(x.courseId) === String(st.courseId));
@@ -7547,6 +7548,10 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<select class="form-select form-select-sm" data-bulk-student-client="${idx}">${bulkClientOptions(selected)}</select>`;
   }
 
+  function bulkMonthsSelectHtml(selected, idx){
+    return `<select class="form-select form-select-sm" data-bulk-student-months="${idx}"><option value="">General</option>${bulkAllowedMonths().map(m => `<option value="${m}"${Number(selected) === m ? ' selected' : ''}>${m} meses</option>`).join('')}</select>`;
+  }
+
   function renderBulkStudents(){
     const man = el('bulk-man-client'); if(man){ const v = man.value; man.innerHTML = bulkClientOptions(v); }
     const manC = el('bulk-man-course'); if(manC){ const v = manC.value; manC.innerHTML = bulkCourseOptions(v || bulkDefaultCourse()); }
@@ -7555,11 +7560,11 @@ document.addEventListener('DOMContentLoaded', () => {
     tb.innerHTML = _bulkStudents.length
       ? _bulkStudents.map((st, i) => {
           const s = bulkStudentState(st, i);
-          return `<tr class="${s.ok ? '' : 'table-danger'}"><td>${escapeHTML(st.name)}</td><td>${escapeHTML(st.email)}</td><td><select class="form-select form-select-sm" data-bulk-student-course="${i}">${bulkCourseOptions(st.courseId)}</select></td><td>${bulkClientSelectHtml(st.client, i)}</td>
+          return `<tr class="${s.ok ? '' : 'table-danger'}"><td>${escapeHTML(st.name)}</td><td>${escapeHTML(st.email)}</td><td><select class="form-select form-select-sm" data-bulk-student-course="${i}">${bulkCourseOptions(st.courseId)}</select></td><td>${bulkClientSelectHtml(st.client, i)}</td><td>${bulkMonthsSelectHtml(st.months, i)}</td>
             <td>${s.ok ? '<span class="badge bg-success">✓ Listo</span>' : `<span class="badge bg-danger">✗ ${s.msg}</span>`}</td>
             <td class="text-end text-nowrap"><button type="button" class="btn btn-sm btn-outline-primary py-0 px-1 me-1" data-bulk-student-dup="${i}" title="Asignar este alumno a otra certificación">+ Otra</button><button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" data-bulk-student-del="${i}" title="Quitar">✕</button></td></tr>`;
         }).join('')
-      : '<tr><td colspan="6" class="text-muted text-center">Aún no hay alumnos</td></tr>';
+      : '<tr><td colspan="7" class="text-muted text-center">Aún no hay alumnos</td></tr>';
     const n = el('bulk-students-count');
     if(n){ const v = bulkValidStudents().length; n.textContent = `${_bulkStudents.length}${v !== _bulkStudents.length ? ` (${v} válidos)` : ''}`; }
   }
@@ -7638,6 +7643,7 @@ document.addEventListener('DOMContentLoaded', () => {
       last:   ['apellidos', 'apellido', 'user_last_name', 'last_name', 'lastname', 'surname', 'apellidos_del_estudiante', 'apellido_del_estudiante', 'apellidos_del_alumno'],
       email:  ['user_email', 'email', 'correo', 'correo_electronico', 'e_mail', 'mail', 'correo_del_estudiante'],
       client: ['final_client', 'cliente_final', 'cliente'],
+      months: ['meses', 'disponibilidad_meses', 'disponibilidad_en_meses', 'vigencia_meses', 'activation_months', 'meses_de_acceso'],
       course: ['certificacion', 'nombre_de_la_certificacion', 'nombre_certificacion', 'curso', 'nombre_del_curso', 'course', 'certification', 'certificacion_opcional', 'certificacion_nombre_o_sigla'],
     };
     // La fila de encabezados es la primera (entre las 20 primeras) que tenga una columna de correo.
@@ -7645,7 +7651,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(hdrIdx < 0) throw new Error('No encontré la fila de encabezados. Debe incluir una columna de correo (Correo o user_email).');
     const keys = matrix[hdrIdx].map(c => String(c || '').trim());
     const idx = list => keys.findIndex(k => k && list.includes(norm(k)));
-    const iEmail = idx(ALIAS.email), iClient = idx(ALIAS.client), iCourse = idx(ALIAS.course);
+    const iEmail = idx(ALIAS.email), iClient = idx(ALIAS.client), iCourse = idx(ALIAS.course), iMonths = idx(ALIAS.months);
     const iLast = idx(ALIAS.last);
     const iFirst = iLast >= 0 ? keys.findIndex((k, i) => i !== iLast && k && ALIAS.first.includes(norm(k))) : -1;
     const iName = iLast >= 0 ? -1 : idx(ALIAS.name);
@@ -7664,6 +7670,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const name = iLast >= 0 ? [firstName, lastName].filter(Boolean).join(' ') : get(r, iName);
         const st = { name, firstName, lastName, email: get(r, iEmail), client: get(r, iClient), courseId: bulkDefaultCourse() };
         const courseText = get(r, iCourse);
+        const monthsText = get(r, iMonths);
+        if(monthsText){
+          const mm = parseInt(monthsText, 10);
+          if(bulkAllowedMonths().includes(mm) && String(mm) === monthsText.replace(/\s*meses?$/i, '')) st.months = mm;
+          else st.monthsError = `Meses no permitido: "${monthsText}" (usa ${bulkAllowedMonths().join(', ')})`;
+        }
         if(!st.name && !st.email) return [];
         if(courseText){
           const m = bulkMatchCourse(courseText);
@@ -7721,6 +7733,13 @@ document.addEventListener('DOMContentLoaded', () => {
       renderBulkStudents();
       return;
     }
+    const ms = e.target.closest && e.target.closest('[data-bulk-student-months]');
+    if(ms && _bulkStudents[Number(ms.dataset.bulkStudentMonths)]){
+      const st = _bulkStudents[Number(ms.dataset.bulkStudentMonths)];
+      st.months = ms.value ? Number(ms.value) : ''; delete st.monthsError;
+      renderBulkStudents();
+      return;
+    }
     const sel = e.target.closest && e.target.closest('[data-bulk-student-client]');
     if(sel && _bulkStudents[Number(sel.dataset.bulkStudentClient)]) _bulkStudents[Number(sel.dataset.bulkStudentClient)].client = sel.value;
   });
@@ -7735,17 +7754,53 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  on('download-activation-template', 'click', () => {
-    if(!window.XLSX){ showLoginMessage('Librería Excel no cargada. Recarga la página.', 'danger', 4000); return; }
-    const wb = window.XLSX.utils.book_new();
-    const ws = window.XLSX.utils.aoa_to_sheet([
-      ['Nombres', 'Apellidos', 'Correo', 'Cliente final', 'Certificación (nombre o sigla)'],
-      ['Juan Carlos', 'Pérez Gómez', 'juan@ejemplo.com', 'Empresa ABC', ''], // Certificación vacía = se elige en la tabla
-      ['María', 'López', 'maria@ejemplo.com', '', ''],
-    ]);
-    ws['!cols'] = [{ wch: 22 }, { wch: 22 }, { wch: 32 }, { wch: 26 }, { wch: 50 }];
-    window.XLSX.utils.book_append_sheet(wb, ws, 'Alumnos');
-    window.XLSX.writeFile(wb, 'plantilla_alumnos_activacion.xlsx');
+  // La plantilla lleva listas desplegables (certificación y meses) y una hoja con el catálogo.
+  // SheetJS no escribe validaciones de datos, por eso ExcelJS se carga solo al descargar la plantilla.
+  let _excelJsPromise = null;
+  function loadExcelJs(){
+    if(window.ExcelJS) return Promise.resolve(window.ExcelJS);
+    if(!_excelJsPromise) _excelJsPromise = new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+      sc.integrity = 'sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz';
+      sc.crossOrigin = 'anonymous';
+      sc.onload = () => resolve(window.ExcelJS);
+      sc.onerror = () => { _excelJsPromise = null; reject(new Error('No se pudo cargar la librería de Excel. Revisa tu conexión.')); };
+      document.head.appendChild(sc);
+    });
+    return _excelJsPromise;
+  }
+
+  on('download-activation-template', 'click', async () => {
+    try {
+      const ExcelJS = await loadExcelJs();
+      const certs = _availableCourses.filter(c => courseKind(c.name).key === 'cert').map(c => c.name).sort((a, b) => a.localeCompare(b, 'es'));
+      const months = bulkAllowedMonths();
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('Alumnos');
+      ws.columns = [
+        { header: 'Nombres', width: 22 }, { header: 'Apellidos', width: 22 }, { header: 'Correo', width: 32 },
+        { header: 'Cliente final', width: 26 }, { header: 'Certificación', width: 55 }, { header: 'Meses', width: 10 },
+      ];
+      ws.getRow(1).font = { bold: true };
+      ws.addRow(['Juan Carlos', 'Pérez Gómez', 'juan@ejemplo.com', 'Empresa ABC', '', '']);
+      ws.addRow(['María', 'López', 'maria@ejemplo.com', '', '', '']);
+      const cat = wb.addWorksheet('Certificaciones');
+      cat.columns = [{ header: 'Certificaciones disponibles', width: 70 }];
+      cat.getRow(1).font = { bold: true };
+      certs.forEach(n => cat.addRow([n]));
+      const last = Math.max(certs.length + 1, 2);
+      for(let r = 2; r <= 500; r++){
+        if(certs.length) ws.getCell(`E${r}`).dataValidation = { type: 'list', allowBlank: true, formulae: [`Certificaciones!$A$2:$A$${last}`], showErrorMessage: true, errorTitle: 'Certificación', error: 'Elige una certificación de la lista (hoja Certificaciones).' };
+        ws.getCell(`F${r}`).dataValidation = { type: 'list', allowBlank: true, formulae: [`"${months.join(',')}"`], showErrorMessage: true, errorTitle: 'Meses', error: `Usa ${months.join(', ')}.` };
+      }
+      ws.getCell('H1').value = 'Certificación: elígela de la lista (hoja Certificaciones). Meses: opcional; vacío = el general que elijas en la plataforma.';
+      ws.getCell('H1').font = { italic: true, color: { argb: 'FF666666' } };
+      const buf = await wb.xlsx.writeBuffer();
+      const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = document.createElement('a'); a.href = url; a.download = 'plantilla_alumnos_activacion.xlsx';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch(e){ showToast(e.message || 'No se pudo generar la plantilla', 'danger'); }
   });
 
   // ── Paso 3: condiciones y confirmación ──
@@ -7772,7 +7827,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const skipped = _bulkStudents.length - students.length;
     const total = students.length;
     const months = Number((el('bulk-months') || {}).value || 12);
-    const end = new Date(); end.setMonth(end.getMonth() + months);
+    const monthsGroups = {};
+    students.forEach(st => { const m = Number(st.months) || months; monthsGroups[m] = (monthsGroups[m] || 0) + 1; });
+    const monthsHtml = Object.keys(monthsGroups).map(Number).sort((a, b) => a - b).map(m => {
+      const end = new Date(); end.setMonth(end.getMonth() + m);
+      return `<li><strong>${monthsGroups[m]}</strong> alumno(s) con ${m} meses: acceso hasta el ${escapeHTML(end.toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' }))}</li>`;
+    }).join('');
     const enough = _availableVouchers === null || total <= _availableVouchers;
     const courseList = _bulkCourseIds.map(id => {
       const c = bulkCourseById(id); if(!c) return '';
@@ -7784,7 +7844,7 @@ document.addEventListener('DOMContentLoaded', () => {
     box.innerHTML = `<div class="border rounded p-3">
         <div class="small text-muted mb-1">Cliente final: ${withOwn ? `${withOwn} alumno(s) con cliente propio` : 'ninguno propio'}${batchClient ? `; el resto: <strong>${escapeHTML(batchClient)}</strong>` : '; el resto sin cliente final'}</div>
         <div><strong>${total}</strong> alumno(s), uno por certificación asignada = <strong>${total}</strong> voucher(s) a consumir${_availableVouchers !== null ? ` <span class="text-muted">(disponibles: ${_availableVouchers})</span>` : ''}</div>
-        <div class="small text-muted">Acceso hasta el ${escapeHTML(end.toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' }))} (${months} meses)</div>
+        <ul class="small text-muted mb-0 ps-3">${monthsHtml}</ul>
         ${skipped ? `<div class="small text-danger mt-1">${skipped} fila(s) con errores se omitirán.</div>` : ''}
         ${enough ? '' : `<div class="alert alert-danger py-2 mt-2 mb-0">No tienes vouchers suficientes: necesitas ${total} y tienes ${_availableVouchers}. Quita alumnos de la lista.</div>`}
         <details class="mt-2" open><summary class="small">Alumnos por certificación</summary><ul class="small mb-0">${courseList}</ul></details>
@@ -7844,7 +7904,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
           const resp = await safeFetch(apiUrl + `/partner/${pid}/activate`, {
             method: 'POST', headers: authHeaders(),
-            body: JSON.stringify({ course_id: Number(cid), user_name: st.name, user_first_name: st.firstName || undefined, user_last_name: st.lastName || undefined, user_email: st.email, final_client: (st.client || batchClient) || undefined, activation_months: months })
+            body: JSON.stringify({ course_id: Number(cid), user_name: st.name, user_first_name: st.firstName || undefined, user_last_name: st.lastName || undefined, user_email: st.email, final_client: (st.client || batchClient) || undefined, activation_months: Number(st.months) || months })
           });
           const data = await resp.json();
           results.push(resp.ok
