@@ -2639,7 +2639,8 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   async function refreshHierarchyData(){
-    const resp = await safeFetch(apiUrl + '/admin/courses', { headers: authHeaders() });
+    const showSusp = !!(el('ch-show-suspended') && el('ch-show-suspended').checked);
+    const resp = await safeFetch(apiUrl + '/admin/courses' + (showSusp ? '?include_suspended=1' : ''), { headers: authHeaders() });
     const data = await safeJson(resp);
     if(!resp.ok) throw new Error(data.error || 'No se pudo cargar las certificaciones');
     _courseHierarchyCourses = Array.isArray(data) ? data : [];
@@ -2662,6 +2663,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   on('ch-parent-search', 'input', (e) => renderCourseHierarchyTable(e.target.value));
+  on('ch-show-suspended', 'change', () => loadCourseHierarchy());
   on('ch-parent-search-clear', 'click', () => {
     const search = el('ch-parent-search');
     if(search) search.value = '';

@@ -17,11 +17,12 @@ router.get('/admin/courses', authenticate, requirePermission('courses', 'view'),
       `SELECT c.id, c.name, c.lang, COALESCE(c.active, TRUE) AS active, c.created_at, c.updated_at,
               c.moodle_category_id
        FROM courses c
-       WHERE COALESCE(c.active, TRUE) = TRUE
-         AND (c.moodle_category_id IS NULL OR NOT (c.moodle_category_id = ANY($1::int[])))
+       WHERE (c.moodle_category_id IS NULL OR NOT (c.moodle_category_id = ANY($1::int[])))
+         AND ($2::boolean OR COALESCE(c.active, TRUE) = TRUE)
        ORDER BY c.name ASC`,
-      // Solo cursos activos y fuera de la categoría "Old" (los demás se conservan en BD por el historial).
-      [[...excludedCategoryIds()]]
+      // Siempre fuera de la categoría "Old" (se conservan en BD por el historial); los
+      // suspendidos solo se listan con ?include_suspended=1 para poder reactivarlos.
+      [[...excludedCategoryIds()], req.query.include_suspended === '1']
     );
     res.json(result.rows);
   } catch (e) {
