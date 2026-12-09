@@ -7638,7 +7638,7 @@ document.addEventListener('DOMContentLoaded', () => {
       last:   ['apellidos', 'apellido', 'user_last_name', 'last_name', 'lastname', 'surname', 'apellidos_del_estudiante', 'apellido_del_estudiante', 'apellidos_del_alumno'],
       email:  ['user_email', 'email', 'correo', 'correo_electronico', 'e_mail', 'mail', 'correo_del_estudiante'],
       client: ['final_client', 'cliente_final', 'cliente'],
-      course: ['certificacion', 'nombre_de_la_certificacion', 'nombre_certificacion', 'curso', 'nombre_del_curso', 'course', 'certification'],
+      course: ['certificacion', 'nombre_de_la_certificacion', 'nombre_certificacion', 'curso', 'nombre_del_curso', 'course', 'certification', 'certificacion_opcional'],
     };
     // La fila de encabezados es la primera (entre las 20 primeras) que tenga una columna de correo.
     const hdrIdx = matrix.slice(0, 20).findIndex(r => r.some(c => ALIAS.email.includes(norm(c))));
@@ -7659,19 +7659,22 @@ document.addEventListener('DOMContentLoaded', () => {
     // Si Excel convirtió el correo en hipervínculo, el valor puede traer "mailto:".
     const clean = v => String(v === undefined || v === null ? '' : v).trim().replace(/\s+/g, ' ').replace(/^mailto:/i, '');
     const get = (r, i) => i >= 0 ? clean(r[i]) : '';
-    return dataRows.map(r => {
+    return dataRows.flatMap(r => {
         const firstName = get(r, iFirst), lastName = get(r, iLast);
         const name = iLast >= 0 ? [firstName, lastName].filter(Boolean).join(' ') : get(r, iName);
         const st = { name, firstName, lastName, email: get(r, iEmail), client: get(r, iClient), courseId: bulkDefaultCourse() };
         const courseText = get(r, iCourse);
+        if(!st.name && !st.email) return [];
         if(courseText){
           const m = bulkMatchCourse(courseText);
           if(m.id !== undefined){ st.courseId = m.id; st.fromFile = true; }
           else { st.courseId = ''; st.fileCourseError = m.error; }
+          return [st];
         }
-        return st;
-      })
-      .filter(r => r.name || r.email);
+        // Sin certificación en la fila: el alumno va a todas las elegidas en el paso 1 (una fila por cada una).
+        if(_bulkCourseIds.length > 1) return _bulkCourseIds.map(id => ({ ...st, courseId: id }));
+        return [st];
+      });
   }
 
   // El archivo se lee en cuanto se elige: sus alumnos aparecen de inmediato en la lista.
@@ -7737,11 +7740,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if(!window.XLSX){ showLoginMessage('Librería Excel no cargada. Recarga la página.', 'danger', 4000); return; }
     const wb = window.XLSX.utils.book_new();
     const ws = window.XLSX.utils.aoa_to_sheet([
-      ['Certificación', 'Nombres', 'Apellidos', 'Correo', 'Cliente final'],
-      ['Nombre exacto de la certificación', 'Juan Carlos', 'Pérez Gómez', 'juan@ejemplo.com', 'Empresa ABC'],
-      ['Nombre exacto de la certificación', 'María', 'López', 'maria@ejemplo.com', ''], // Cliente final opcional
+      ['Nombres', 'Apellidos', 'Correo', 'Cliente final', 'Certificación (opcional)'],
+      ['Juan Carlos', 'Pérez Gómez', 'juan@ejemplo.com', 'Empresa ABC', ''], // Certificación vacía = las elegidas en el paso 1
+      ['María', 'López', 'maria@ejemplo.com', '', ''],
     ]);
-    ws['!cols'] = [{ wch: 50 }, { wch: 22 }, { wch: 22 }, { wch: 32 }, { wch: 26 }];
+    ws['!cols'] = [{ wch: 22 }, { wch: 22 }, { wch: 32 }, { wch: 26 }, { wch: 50 }];
     window.XLSX.utils.book_append_sheet(wb, ws, 'Alumnos');
     window.XLSX.writeFile(wb, 'plantilla_alumnos_activacion.xlsx');
   });
